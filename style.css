@@ -1489,6 +1489,22 @@ footer::before {
   position: relative;
 }
 
+/* Visitor count: its own quiet line under the copyright, shown only once a count loads */
+.visit-count {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-family: var(--font-mono);
+  text-align: right;
+  animation: visitCountIn 0.4s ease-out;
+}
+
+@keyframes visitCountIn {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Loading States & Animations */
 .loading-skeleton {
   background: linear-gradient(
