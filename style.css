@@ -2334,6 +2334,11 @@ footer::before {
   border: 0;
 }
 
+/* Hides the news section's loading and error messages; script.js toggles this class */
+.hidden {
+  display: none;
+}
+
 /* Loading states for better UX */
 .loading-state {
   position: relative;

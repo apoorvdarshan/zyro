@@ -1,68 +1,28 @@
 class FuturisticNewsApp {
     constructor() {
-        this.apiUrl = window.location.hostname === 'localhost' ? 'http://localhost:3000/api' : '/api';
+        // Headlines come straight from The New York Times' public RSS feeds (sports from The Athletic,
+        // also part of The Times). They need no API key and allow browsers to read them directly, so
+        // the site works as a plain static page on GitHub Pages.
+        const nyt = 'https://rss.nytimes.com/services/xml/rss/nyt/';
+        this.feeds = {
+            general: nyt + 'HomePage.xml',
+            world: nyt + 'World.xml',
+            politics: nyt + 'Politics.xml',
+            business: nyt + 'Business.xml',
+            technology: nyt + 'Technology.xml',
+            entertainment: nyt + 'Arts.xml',
+            sports: 'https://www.nytimes.com/athletic/rss/news/',
+            science: nyt + 'Science.xml',
+            health: nyt + 'Health.xml',
+            opinion: nyt + 'Opinion.xml'
+        };
+        this.feedCache = {};
         this.currentCategory = 'general';
         this.currentQuery = '';
         this.currentPage = 1;
         this.totalPages = 1;
         this.articlesPerPage = this.isMobile() ? 10 : 21;
         this.currentSortBy = 'publishedAt';
-        this.currentCountry = '';
-        this.currentLanguage = '';
-        this.countries = [
-            { name: 'Australia', code: 'au' },
-            { name: 'Brazil', code: 'br' },
-            { name: 'Canada', code: 'ca' },
-            { name: 'China', code: 'cn' },
-            { name: 'Egypt', code: 'eg' },
-            { name: 'France', code: 'fr' },
-            { name: 'Germany', code: 'de' },
-            { name: 'Greece', code: 'gr' },
-            { name: 'Hong Kong', code: 'hk' },
-            { name: 'India', code: 'in' },
-            { name: 'Ireland', code: 'ie' },
-            { name: 'Italy', code: 'it' },
-            { name: 'Japan', code: 'jp' },
-            { name: 'Netherlands', code: 'nl' },
-            { name: 'Norway', code: 'no' },
-            { name: 'Pakistan', code: 'pk' },
-            { name: 'Peru', code: 'pe' },
-            { name: 'Philippines', code: 'ph' },
-            { name: 'Portugal', code: 'pt' },
-            { name: 'Romania', code: 'ro' },
-            { name: 'Russian Federation', code: 'ru' },
-            { name: 'Singapore', code: 'sg' },
-            { name: 'Spain', code: 'es' },
-            { name: 'Sweden', code: 'se' },
-            { name: 'Switzerland', code: 'ch' },
-            { name: 'Taiwan', code: 'tw' },
-            { name: 'Ukraine', code: 'ua' },
-            { name: 'United Kingdom', code: 'gb' },
-            { name: 'United States', code: 'us' }
-        ];
-        this.languages = [
-            { name: 'Arabic', code: 'ar' },
-            { name: 'Chinese', code: 'zh' },
-            { name: 'Dutch', code: 'nl' },
-            { name: 'English', code: 'en' },
-            { name: 'French', code: 'fr' },
-            { name: 'German', code: 'de' },
-            { name: 'Greek', code: 'el' },
-            { name: 'Hindi', code: 'hi' },
-            { name: 'Italian', code: 'it' },
-            { name: 'Japanese', code: 'ja' },
-            { name: 'Malayalam', code: 'ml' },
-            { name: 'Marathi', code: 'mr' },
-            { name: 'Norwegian', code: 'no' },
-            { name: 'Portuguese', code: 'pt' },
-            { name: 'Romanian', code: 'ro' },
-            { name: 'Russian', code: 'ru' },
-            { name: 'Spanish', code: 'es' },
-            { name: 'Swedish', code: 'sv' },
-            { name: 'Tamil', code: 'ta' },
-            { name: 'Telugu', code: 'te' },
-            { name: 'Ukrainian', code: 'uk' }
-        ];
         this.init();
     }
 
@@ -71,8 +31,6 @@ class FuturisticNewsApp {
         this.setupTimeDisplay();
         this.setupScrollAnimations();
         this.setupAdvancedSearch();
-        this.populateCountrySelect();
-        this.populateLanguageSelect();
         this.loadTopHeadlines();
     }
 
@@ -83,8 +41,6 @@ class FuturisticNewsApp {
         const prevPageBtn = document.getElementById('prevPage');
         const nextPageBtn = document.getElementById('nextPage');
         const sortSelect = document.getElementById('sortSelect');
-        const countrySelect = document.getElementById('countrySelect');
-        const languageSelect = document.getElementById('languageSelect');
 
         searchBtn.addEventListener('click', () => this.handleSearch());
         searchInput.addEventListener('keypress', (e) => {
@@ -108,16 +64,6 @@ class FuturisticNewsApp {
         // Add sort change listener
         if (sortSelect) {
             sortSelect.addEventListener('change', (e) => this.handleSortChange(e));
-        }
-
-        // Add country change listener
-        if (countrySelect) {
-            countrySelect.addEventListener('change', (e) => this.handleCountryChange(e));
-        }
-
-        // Add language change listener
-        if (languageSelect) {
-            languageSelect.addEventListener('change', (e) => this.handleLanguageChange(e));
         }
 
         // Add footer navigation event listeners
@@ -252,37 +198,18 @@ class FuturisticNewsApp {
         this.showLoading();
         
         try {
-            let url = `${this.apiUrl}/search?q=${encodeURIComponent(this.currentQuery)}&page=${this.currentPage}&max=${this.articlesPerPage}&sortby=${this.currentSortBy}`;
+            const articles = await this.searchFeeds(this.currentQuery);
+            this.showPage(articles);
+            this.updateSectionTitle(`Search Results for "${this.currentQuery}"`);
+            this.updateSortVisibility(true);
             
-            // Add country parameter if set
-            if (this.currentCountry) {
-                url += `&country=${this.currentCountry}`;
-            }
-            
-            // Add language parameter if set
-            if (this.currentLanguage) {
-                url += `&lang=${this.currentLanguage}`;
-            }
-            
-            const response = await fetch(url);
-            const data = await response.json();
-            
-            if (response.ok) {
-                this.displayNews(data.articles);
-                this.updateSectionTitle(`Search Results for "${this.currentQuery}"`);
-                this.updatePagination(data.totalArticles || data.articles.length);
-                this.updateSortVisibility(true);
-                
-                // Auto-scroll to results section
-                setTimeout(() => {
-                    document.querySelector('.news-section').scrollIntoView({ 
-                        behavior: 'smooth', 
-                        block: 'start' 
-                    });
-                }, 100);
-            } else {
-                this.showError(data.errors ? data.errors.join(', ') : 'Search failed');
-            }
+            // Auto-scroll to results section
+            setTimeout(() => {
+                document.querySelector('.news-section').scrollIntoView({ 
+                    behavior: 'smooth', 
+                    block: 'start' 
+                });
+            }, 100);
         } catch (error) {
             this.showError('Network error. Please check your connection and try again.');
         }
@@ -362,33 +289,121 @@ class FuturisticNewsApp {
         this.showLoading();
         
         try {
-            let url = `${this.apiUrl}/top-headlines?category=${this.currentCategory}&page=${this.currentPage}&max=${this.articlesPerPage}`;
-            
-            // Add country parameter if set
-            if (this.currentCountry) {
-                url += `&country=${this.currentCountry}`;
-            }
-            
-            // Add language parameter if set
-            if (this.currentLanguage) {
-                url += `&lang=${this.currentLanguage}`;
-            }
-            
-            const response = await fetch(url);
-            const data = await response.json();
-            
-            if (response.ok) {
-                this.displayNews(data.articles);
-                this.updatePagination(data.totalArticles || data.articles.length);
-                this.updateSortVisibility(false);
-            } else {
-                this.showError(data.errors ? data.errors.join(', ') : 'Failed to load headlines');
-            }
+            const articles = await this.loadFeed(this.currentCategory);
+            this.showPage(articles);
+            this.updateSortVisibility(false);
         } catch (error) {
             this.showError('Network error. Please check your connection and try again.');
         }
 
         this.hideLoading();
+    }
+
+    // Fetches and parses one section's feed. Each feed is kept for ten minutes, so paging and
+    // switching sections stay quick.
+    loadFeed(category) {
+        const url = this.feeds[category] || this.feeds.general;
+        const cached = this.feedCache[url];
+        if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+            return cached.promise;
+        }
+
+        const promise = fetch(url)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`Feed answered ${response.status}`);
+                }
+                return response.text();
+            })
+            .then(xml => this.parseFeed(xml, url))
+            .catch(error => {
+                // Forget the failure, so the next request tries again.
+                if (this.feedCache[url] && this.feedCache[url].promise === promise) {
+                    delete this.feedCache[url];
+                }
+                throw error;
+            });
+        this.feedCache[url] = { at: Date.now(), promise };
+        return promise;
+    }
+
+    // Turns RSS items into the article shape the cards use, newest first (some section feeds
+    // lead with stories that are days old).
+    parseFeed(xml, url) {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        if (doc.getElementsByTagName('parsererror').length) {
+            throw new Error('Unreadable feed');
+        }
+
+        // "The New York Times" wraps the card footer on 360 px phones.
+        const sourceName = url.includes('/athletic/') ? 'The Athletic' : 'New York Times';
+        return Array.from(doc.getElementsByTagName('item')).map(item => {
+            const text = (tag) => {
+                const node = item.getElementsByTagName(tag)[0];
+                return node ? node.textContent.trim() : '';
+            };
+            const media = item.getElementsByTagNameNS('http://search.yahoo.com/mrss/', 'content')[0];
+            const image = media ? media.getAttribute('url') || '' : '';
+            const published = new Date(text('pubDate'));
+            return {
+                title: text('title'),
+                description: text('description').replace(/<[^>]*>/g, ''),
+                url: text('link'),
+                image: /^https:\/\//.test(image) ? image : '',
+                publishedAt: isNaN(published) ? '' : published.toISOString(),
+                source: { name: sourceName }
+            };
+        }).filter(article => article.title && article.publishedAt && /^https:\/\//.test(article.url))
+            .sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+    }
+
+    // Searches the current headlines of every section; every word has to appear.
+    async searchFeeds(query) {
+        const results = await Promise.allSettled(Object.keys(this.feeds).map(category => this.loadFeed(category)));
+        const lists = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+        if (lists.length === 0) {
+            throw new Error('No feed could be loaded');
+        }
+
+        // The Times writes abbreviations with dots ("A.I.", "U.S."), so dots are ignored on both sides.
+        const undot = (text) => text.replace(/\b(?:[A-Za-z]\.)+[A-Za-z]\b\.?/g, abbreviation => abbreviation.replace(/\./g, ''));
+        const terms = (undot(query).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.'’+#&-]*/gu) || []).map(term => {
+            const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const start = /^\w/.test(term) ? '\\b' : '';
+            // Short words such as "ai" must match whole words; longer ones may start one ("tech" finds "technology").
+            const end = term.length <= 3 && /\w$/.test(term) ? '\\b' : '';
+            return new RegExp(start + escaped + end, 'i');
+        });
+        if (terms.length === 0) {
+            return [];
+        }
+
+        const seen = new Set();
+        const matches = [];
+        lists.flat().forEach(article => {
+            if (seen.has(article.url)) return;
+            seen.add(article.url);
+            const title = undot(article.title);
+            const text = `${title} ${undot(article.description)}`;
+            if (!terms.every(term => term.test(text))) return;
+            matches.push({ article, score: terms.filter(term => term.test(title)).length });
+        });
+
+        const newest = (a, b) => new Date(b.article.publishedAt) - new Date(a.article.publishedAt);
+        matches.sort(this.currentSortBy === 'relevance' ? (a, b) => (b.score - a.score) || newest(a, b) : newest);
+        return matches.map(match => match.article);
+    }
+
+    // Feeds arrive whole, so the current page is cut here.
+    showPage(articles) {
+        const start = (this.currentPage - 1) * this.articlesPerPage;
+        this.displayNews(articles.slice(start, start + this.articlesPerPage));
+        this.updatePagination(articles.length);
+    }
+
+    escapeHtml(text) {
+        const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+        return String(text).replace(/[&<>"']/g, char => entities[char]);
     }
 
     updateSectionTitle(title) {
@@ -440,22 +455,22 @@ class FuturisticNewsApp {
         card.innerHTML = `
             ${article.image ? `
                 <div class="news-image-container">
-                    <img src="${article.image}" alt="${article.title}" onerror="this.parentElement.style.display='none'">
+                    <img src="${this.escapeHtml(article.image)}" alt="${this.escapeHtml(article.title)}" loading="lazy" onerror="this.parentElement.style.display='none'">
                 </div>
             ` : ''}
             <div class="news-card-content">
-                <h3>${this.truncateText(article.title, 100)}</h3>
-                <p>${this.truncateText(article.description || '', 150)}</p>
-                <a href="${article.url}" target="_blank" rel="noopener noreferrer" class="read-more">
+                <h3>${this.escapeHtml(this.truncateText(article.title, 100))}</h3>
+                <p>${this.escapeHtml(this.truncateText(article.description || '', 150))}</p>
+                <a href="${this.escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="read-more">
                     Read Full Article
                     <i class="fas fa-external-link-alt" style="font-size: 0.75rem; margin-left: 0.5rem;"></i>
                 </a>
                 <div class="news-meta">
                     <div class="news-source">
                         <i class="fas fa-globe" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
-                        ${article.source.name}
+                        ${this.escapeHtml(article.source.name)}
                     </div>
-                    <time class="news-date" datetime="${article.publishedAt}" title="${formattedDate}">
+                    <time class="news-date" datetime="${this.escapeHtml(article.publishedAt)}" title="${formattedDate}">
                         ${timeAgo}
                     </time>
                 </div>
@@ -625,56 +640,6 @@ class FuturisticNewsApp {
             if (sortSelect) {
                 sortSelect.value = 'publishedAt';
             }
-        }
-    }
-
-    populateCountrySelect() {
-        const countrySelect = document.getElementById('countrySelect');
-        if (!countrySelect) return;
-        
-        // Add countries to select
-        this.countries.forEach(country => {
-            const option = document.createElement('option');
-            option.value = country.code;
-            option.textContent = country.name;
-            countrySelect.appendChild(option);
-        });
-    }
-
-    handleCountryChange(e) {
-        this.currentCountry = e.target.value;
-        this.currentPage = 1;
-        
-        // Reload current view (search or category)
-        if (this.currentQuery) {
-            this.performSearch();
-        } else {
-            this.loadTopHeadlines();
-        }
-    }
-
-    populateLanguageSelect() {
-        const languageSelect = document.getElementById('languageSelect');
-        if (!languageSelect) return;
-        
-        // Add languages to select
-        this.languages.forEach(language => {
-            const option = document.createElement('option');
-            option.value = language.code;
-            option.textContent = language.name;
-            languageSelect.appendChild(option);
-        });
-    }
-
-    handleLanguageChange(e) {
-        this.currentLanguage = e.target.value;
-        this.currentPage = 1;
-        
-        // Reload current view (search or category)
-        if (this.currentQuery) {
-            this.performSearch();
-        } else {
-            this.loadTopHeadlines();
         }
     }
 
